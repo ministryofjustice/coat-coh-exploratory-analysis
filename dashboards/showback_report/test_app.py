@@ -51,6 +51,85 @@ with patch('config.APP_ENV', None), patch('local_data_input.manual_file_upload',
     return create
 
 
+@pytest.fixture
+def cost_optimisation_app():
+    def create(coh_csv):
+        script = f"""
+import io
+import runpy
+from unittest.mock import patch
+import pandas as pd
+import streamlit as st
+from showback_data import COST_COLUMNS
+
+st.cache_data.clear()
+rows = [
+    ('2026-09', 'Area 1', 'Unit 1', 'account-a', 'namespace-a'),
+    ('2026-09', 'Area 1', 'Unit 1', 'account-b', 'namespace-b'),
+    ('2026-09', 'Area 1', 'Unit 1', 'account-c', 'namespace-c'),
+    ('2026-09', 'Area 2', 'Unit 2', 'account-d', 'namespace-d'),
+    ('2026-08', 'Area 1', 'Unit 1', 'account-e', 'namespace-e'),
+]
+source = pd.DataFrame(rows, columns=[
+    'billing_period', 'cost_category_service_area', 'business_unit', 'account_name', 'tag_namespace'
+])
+source['tag_service_area'] = 'Area'
+source['product_name'] = 'AWS Lambda'
+source['is_taggable_product'] = True
+for column in COST_COLUMNS:
+    source[column] = 100.0
+uploaded_file = io.BytesIO(source.to_csv(index=False).encode())
+coh_file = io.BytesIO({coh_csv!r}.encode())
+with patch('config.APP_ENV', 'local'), patch('auth.require_entra_login'), \\
+     patch('local_data_input.manual_file_upload', return_value=uploaded_file), \\
+     patch('local_data_input.manual_coh_file_upload', return_value=coh_file):
+    runpy.run_path({str(ROOT / 'app.py')!r}, run_name='__main__')
+"""
+        app = AppTest.from_string(script).run(timeout=30)
+        assert not app.exception, app.exception
+        return app
+
+    return create
+
+
+def test_cost_optimisation_follows_account_selection_and_options(cost_optimisation_app):
+    app = cost_optimisation_app(
+        "accountName,actionType,estimatedMonthlySavings\n"
+        "account-a,Action A,10\naccount-b,Action B,20\n"
+        "account-d,Action D,30\naccount-e,Action E,40\noutside,Other,50\n"
+    )
+
+    def recommendations():
+        return next(table.value for table in app.dataframe if "accountName" in table.value)
+
+    assert set(recommendations().accountName) == {"account-a", "account-b", "account-d"}
+    app.selectbox(key="business_unit").select("Unit 1").run()
+    assert not app.exception, app.exception
+    assert set(recommendations().accountName) == {"account-a", "account-b"}
+    assert app.selectbox(key="drill_action_type").options == ["All", "Action A", "Action B"]
+    app.multiselect(key="account_filter").set_value(["account-a", "account-b"]).run()
+    assert set(recommendations().accountName) == {"account-a", "account-b"}
+    app.multiselect(key="account_filter").set_value(["account-a"]).run()
+    assert set(recommendations().accountName) == {"account-a"}
+    app.multiselect(key="namespace_filter").set_value(["namespace-b"]).run()
+    assert any("No rows match" in item.value for item in app.info)
+    app.multiselect(key="account_filter").set_value([]).run()
+    assert set(recommendations().accountName) == {"account-a", "account-b"}
+    app.multiselect(key="namespace_filter").set_value([]).run()
+    app.multiselect(key="account_filter").set_value(["account-c"]).run()
+    assert any("No recommendations match" in item.value for item in app.info)
+    app.multiselect(key="account_filter").set_value([]).run()
+    app.selectbox(key="billing_month").select("2026-08").run()
+    assert not app.exception, app.exception
+    assert set(recommendations().accountName) == {"account-e"}
+
+
+def test_cost_optimisation_reports_missing_account_name(cost_optimisation_app):
+    app = cost_optimisation_app("actionType,estimatedMonthlySavings\nAction A,10\n")
+    assert any("accountName" in item.value for item in app.error)
+    assert not any("estimatedMonthlySavings" in table.value for table in app.dataframe)
+
+
 def test_month_selection_without_data_details(app_factory):
     app = app_factory()
     source = read_showback_csv(SAMPLE)
