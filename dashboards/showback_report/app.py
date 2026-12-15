@@ -492,7 +492,14 @@ if coh_status:
         st.markdown("Filter individual recommendations by Action Type, Resource Type, and Savings Category.")
 
         # Process the COH dataframe
-        drill_df = process_coh_df(coh_df)
+
+        # filter by account name
+        accounts = selected_accounts or account_options
+
+        accounts_filtered_df = coh_df[coh_df["accountName"].isin(accounts)].copy()
+
+        # Filter by drill down menu filters
+        drill_df = process_coh_df(accounts_filtered_df)
 
         # Create filter columns
         filter_col1, filter_col2, filter_col3 = st.columns(3)
