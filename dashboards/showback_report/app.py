@@ -676,18 +676,19 @@ with tab_type:
         "service-types",
     )
 
+    st.subheader("Per account")
+    if selected_accounts:
+        shown_accounts = top_accounts_by_spend(view)
+        st.caption("AWS services in each selected account, grouped by service type. The bar next to each service type is its share of the account's spend.")
+    else:
+        shown_accounts = top_accounts_by_spend(view, DEFAULT_SERVICE_ACCOUNTS)
+        st.caption(
+            f"Showing the {len(shown_accounts)} accounts with the highest spend. "
+            "Select accounts in the sidebar to see specific ones. "
+            "The bar next to each service type is its share of the account's spend."
+        )
+
     with st.spinner("Loading your data..."):
-        st.subheader("Per account")
-        if selected_accounts:
-            shown_accounts = top_accounts_by_spend(view)
-            st.caption("AWS services in each selected account, grouped by service type. The bar next to each service type is its share of the account's spend.")
-        else:
-            shown_accounts = top_accounts_by_spend(view, DEFAULT_SERVICE_ACCOUNTS)
-            st.caption(
-                f"Showing the {len(shown_accounts)} accounts with the highest spend. "
-                "Select accounts in the sidebar to see specific ones. "
-                "The bar next to each service type is its share of the account's spend."
-            )
         account_categories = spend_by_account_service_type(view)
         account_services = spend_by_account_aws_service(view)
         for account in shown_accounts:
